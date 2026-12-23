@@ -170,6 +170,14 @@ function formatNotice(
   };
 }
 
+// An incognito session is an immutable memory privacy boundary; its notices
+// stay content-free. The catalog row carries the flag (sessionRead does not).
+function privateNotice(notice: SessionNotice): { title: string; body: string } {
+  if (notice.kind === 'waiting') return { title: sessionStatusCaption.waiting, body: '' };
+  if (notice.terminal === 'failed') return { title: tr('Delivery failed'), body: '' };
+  return { title: tr('Turn finished'), body: '' };
+}
+
 export function watchNotificationPress(open: (rootId: string, sessionId: string) => void) {
   cleanup(
     Notifications.on('press', ({ id }) => {
@@ -240,14 +248,18 @@ export function watchNotifications(props: {
       const current = seen?.get(id);
       if (current) {
         if (current.archived || current.activity !== notice.kind) return;
-        const formatted = formatNotice(notice, sessionTitle(current, seen), detail);
+        const formatted = current.incognito
+          ? privateNotice(notice)
+          : formatNotice(notice, sessionTitle(current, seen), detail);
         if (formatted) show(id, formatted.title, formatted.body);
         return;
       }
       // A working session that finished without unread exits active_or_unread: confirm via detail.
       if (notice.kind !== 'idle' || !fallback || !detail) return;
       if (detail.session?.archived || detail.session?.activity === 'working') return;
-      const formatted = formatNotice(notice, sessionTitle(fallback, seen), detail);
+      const formatted = fallback.incognito
+        ? privateNotice(notice)
+        : formatNotice(notice, sessionTitle(fallback, seen), detail);
       if (formatted) show(id, formatted.title, formatted.body);
     });
   }
@@ -357,10 +369,13 @@ export function watchNotifications(props: {
     if (head.isBot && head.sessionId && through > readThrough) {
       if (head.enabled && !props.viewing(head.sessionId)) {
         if (connected && head.through > (prior?.through ?? 0)) {
+          // Bot rows are filtered out of `sessions`; the flag must come from
+          // the raw catalog, and an unloaded catalog fails closed.
+          const botRow = rawSessions?.find((row) => row.id === head.sessionId);
           pending.set(head.sessionId, {
             kind: 'ready',
             title: tr('Baka'),
-            body: head.preview,
+            body: botRow && !botRow.incognito ? head.preview : '',
           });
         } else if (queued.has(head.sessionId)) {
           pending.set(head.sessionId, queued.get(head.sessionId)!);

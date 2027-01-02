@@ -102,7 +102,8 @@ export function createQuickQaStore(agent: UiService) {
     })
     .catch((reason) => syncFailure.set(reason));
 
-  const stopExternalSync = subscribeQuickToolsExternalApply((next) => {
+  const stopExternalSync = subscribeQuickToolsExternalApply((next, changedFields) => {
+    if (changedFields && !changedFields.has('quickQaSyncQuestions')) return;
     syncChosen = true;
     syncQuestions.set(next.quickQaSyncQuestions);
   });

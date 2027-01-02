@@ -41,6 +41,7 @@ import {
   isGroupContinuation,
   isHumanRoomMember,
   mergeRoomMentions,
+  mergeRoomMessages,
   normalizeRestoredRoomDraft,
   planReplyAutoMention,
   resolveRoomTimelineInitialSurface,
@@ -55,6 +56,40 @@ import {
 
 const REMOTE_ROOT = 'a'.repeat(64);
 const REMOTE_SESSION = `maka://root/${REMOTE_ROOT}/session/remote_1`;
+
+test('Room tail catch-up keeps an unchanged list and only compares the tail on a fresh append', () => {
+  let reads = 0;
+  const current = Array.from({ length: 48 }, (_, i) => ({
+    id: String(i),
+    get sequence() {
+      reads++;
+      return i;
+    },
+  }));
+  const loaded = new Set(current.map((message) => message.id));
+  const hasMessage = (id) => loaded.has(id);
+  const fresh = { id: 'new', sequence: 50 };
+  const next = mergeRoomMessages(current, [fresh], hasMessage);
+  assert.ok(reads <= 2, `expected bounded sequence reads, got ${reads}`);
+  assert.deepEqual(next, [...current, fresh]);
+  assert.equal(current.length, 48);
+  assert.equal(mergeRoomMessages(current, [], hasMessage), current);
+});
+
+test('Room pages keep the last value per ID and stable sequence order across overlaps', () => {
+  const a = { id: 'a', sequence: 2 };
+  const b = { id: 'b', sequence: 3 };
+  const current = [a, b];
+  const merge = (...items) =>
+    mergeRoomMessages(current, items, (id) => current.some((row) => row.id === id));
+  const older = { id: 'early', sequence: 1 };
+  const edited = { id: 'a', sequence: 4 };
+  const tied = { id: 'tie', sequence: 3 };
+  assert.deepEqual(merge(older), [older, a, b]);
+  assert.deepEqual(merge(edited), [b, edited]);
+  assert.deepEqual(merge(tied), [a, b, tied]);
+  assert.deepEqual(merge(tied, a, older, edited), [older, b, tied, edited]);
+});
 
 test('roomStoppableDeliveries keeps only stoppable queued, working, and waiting deliveries', () => {
   const stoppable = [

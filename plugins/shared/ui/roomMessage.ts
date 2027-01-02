@@ -1060,6 +1060,25 @@ export function resolveRoomSearchSuccess<T>(
   return { kind: 'results', query, items };
 }
 
+export function mergeRoomMessages(
+  current: AgentRoomMessage[],
+  incoming: readonly AgentRoomMessage[],
+  hasMessage: (id: string) => boolean,
+): AgentRoomMessage[] {
+  if (incoming.length === 0) return current;
+  const first = incoming[0]!;
+  if (
+    incoming.length === 1 &&
+    (current.length === 0 || (first.sequence > current.at(-1)!.sequence && !hasMessage(first.id)))
+  ) {
+    return current.concat(first);
+  }
+  const merged = [...current, ...incoming];
+  return [...new Map(merged.map((message) => [message.id, message])).values()].sort(
+    (a, b) => a.sequence - b.sequence,
+  );
+}
+
 /** Rough character weight for bounding the room tail SWR cache. */
 export function estimateRoomHistoryPageChars(page: AgentRoomHistoryPage): number {
   let chars = 0;

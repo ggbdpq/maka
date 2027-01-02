@@ -292,6 +292,7 @@ import {
 import {
   roomDayKey,
   applyRoomWatchUpdate,
+  mergeRoomMessages,
   canHydrateRoomTailFromCache,
   estimateRoomHistoryPageChars,
   resolveRoomTimelineInitialSurface,
@@ -2900,17 +2901,14 @@ export function RoomTimeline(props: {
     } else if (mode === 'replace') {
       rememberHistoricalParticipants(undefined, true);
     }
+    const hasMessage = (id: string) => map().has(id);
     if (markLive) {
-      const existingIds = new Set(messages().map((m) => m.id));
       for (const item of page.items) {
-        if (!existingIds.has(item.id) && !postedSending(item)) liveAddedIds.add(item.id);
+        if (!hasMessage(item.id) && !postedSending(item)) liveAddedIds.add(item.id);
       }
     }
-    const merged = mode === 'replace' ? page.items : [...messages(), ...page.items];
     batch(() => {
-      const next = [...new Map(merged.map((message) => [message.id, message])).values()].sort(
-        (a, b) => a.sequence - b.sequence,
-      );
+      const next = mergeRoomMessages(mode === 'replace' ? [] : messages(), page.items, hasMessage);
       messages.set(next);
       if (mode !== 'append') before.set(page.before ?? null);
       if (mode !== 'prepend' && updateAfter) after.set(page.after ?? null);

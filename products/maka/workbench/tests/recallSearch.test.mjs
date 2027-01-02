@@ -256,3 +256,35 @@ test('all suppresses an owner title matching any standalone task regardless of b
     }
   }
 });
+
+test('an older task outside the recent window cannot hide the newest owner', () => {
+  const owner = { ...conversation, updatedAt: 100 };
+  const others = Array.from({ length: 12 }, (_, i) => ({
+    ...conversation,
+    id: 'other-' + i,
+    updatedAt: 99 - i,
+  }));
+  const build = { title: owner.title, members: [], updatedAt: 2 };
+  const docs = { title: 'Build docs', members: [], updatedAt: 1 };
+  for (const items of [
+    [build, docs],
+    [docs, build],
+  ]) {
+    const tasks = taskMatches(
+      { rootId: 'desk', sessionId: owner.id, items },
+      null,
+      true,
+      () => true,
+    );
+    const recent = (count) => {
+      const titles = recallMatches(
+        { titles: [owner, ...others.slice(0, count)], passages: [] },
+        'all',
+      );
+      return mergeMatches('desk', tasks, titles, true).map(searchSubject);
+    };
+    assert.deepEqual(recent(12), [owner, ...others.slice(0, 11)]);
+    assert.deepEqual(recent(11), [owner, ...others.slice(0, 11)]);
+    assert.deepEqual(recent(10), [...others.slice(0, 10), build, docs]);
+  }
+});

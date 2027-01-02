@@ -254,7 +254,13 @@ export async function readQuickToolsPreferences(
   return (await readQuickToolsSnapshot(storage, platform)).settings;
 }
 
-async function readQuickToolsSnapshot(storage: StorageBackend, platform: QuickToolsPlatform) {
+async function readQuickToolsSnapshot(
+  storage: StorageBackend,
+  platform: QuickToolsPlatform,
+  screenshotRead = runScreenshotPreferenceOp(() =>
+    storage.getItem(QUICK_TOOLS_STORAGE_KEYS.screenshot),
+  ),
+) {
   const apple = platform === 'macos';
   const [rawEnabled, rawLauncher, rawInputSource, rawCommands, rawLimit, rawSync, rawScreenshot] =
     await Promise.all([
@@ -264,7 +270,7 @@ async function readQuickToolsSnapshot(storage: StorageBackend, platform: QuickTo
       storage.getItem(QUICK_TOOLS_STORAGE_KEYS.commands),
       storage.getItem(QUICK_TOOLS_STORAGE_KEYS.clipboardHistoryLimit),
       storage.getItem(QUICK_TOOLS_STORAGE_KEYS.quickQaSyncQuestions),
-      runScreenshotPreferenceOp(() => storage.getItem(QUICK_TOOLS_STORAGE_KEYS.screenshot)),
+      screenshotRead,
     ]);
 
   const toolsEnabled = rawEnabled === 'true';
@@ -704,10 +710,37 @@ export async function applyQuickToolsSettingsLocally(
 async function applyLocalChanges(
   params: LocalQuickToolsApplyParams,
 ): Promise<QuickToolsSettingsAnswer> {
+  const changedFields = new Set(params.changes.map((change) => change.field));
+  // A later local edit must not slip between the screenshot CAS and its write or rollback.
+  const result = params.changes.some(({ field }) => field.startsWith('screenshot.'))
+    ? await runScreenshotPreferenceOp(() =>
+        applyPreferenceBatch(
+          params,
+          changedFields,
+          params.storage.getItem(QUICK_TOOLS_STORAGE_KEYS.screenshot),
+        ),
+      )
+    : await applyPreferenceBatch(params, changedFields);
+
+  // Sync callbacks may themselves read preferences.
+  if (result.status === 'applied') {
+    await params.onApplied?.(result.settings, result.revision, changedFields);
+  } else if (result.status === 'conflict') {
+    await params.onConflict?.(result.settings, result.actualRevision);
+  }
+  return result;
+}
+
+async function applyPreferenceBatch(
+  params: LocalQuickToolsApplyParams,
+  changedFields: ReadonlySet<string>,
+  screenshotRead?: Promise<string | null>,
+): Promise<QuickToolsSettingsAnswer> {
   const currentRevision = params.getRevision();
   const { settings: currentSettings, commandState } = await readQuickToolsSnapshot(
     params.storage,
     params.platform,
+    screenshotRead,
   );
 
   const { conflict, conflictingFields } = detectCasConflicts(
@@ -718,7 +751,6 @@ async function applyLocalChanges(
     params.changes,
   );
   if (conflict || params.changes.length === 0) {
-    await params.onConflict?.(currentSettings, currentRevision);
     return {
       status: 'conflict',
       expectedRevision: params.expectedRevision,
@@ -729,7 +761,6 @@ async function applyLocalChanges(
   }
 
   const next = applyChangesToPreferences(currentSettings, params.changes);
-  const changedFields = new Set(params.changes.map((change) => change.field));
   const affectsShortcuts = params.changes.some(
     (change) =>
       change.field === 'toolsEnabled' ||
@@ -757,7 +788,12 @@ async function applyLocalChanges(
   }
 
   try {
-    await writeQuickToolsPreferences(params.storage, next, changedFields);
+    await writePreferenceBatch(
+      params.storage,
+      next,
+      changedFields,
+      screenshotPatch(next.screenshot, changedFields),
+    );
   } catch (reason) {
     if (affectsShortcuts && params.reconcileShortcuts) {
       await params.reconcileShortcuts(currentSettings, new Set()).catch(() => {});
@@ -766,7 +802,6 @@ async function applyLocalChanges(
   }
 
   const nextRevision = params.advanceRevision();
-  await params.onApplied?.(next, nextRevision, changedFields);
   return {
     status: 'applied',
     revision: nextRevision,

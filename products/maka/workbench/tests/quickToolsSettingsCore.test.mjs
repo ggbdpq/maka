@@ -1179,6 +1179,42 @@ test('a queued screenshot edit cannot persist a color from a failed flush', asyn
   assert.deepEqual(JSON.parse(storage.map.get(screenshot)), { ...original, size: 'large' });
 });
 
+test('screenshot CAS and write share a turn, but sync callbacks do not hold it', async () => {
+  for (const localFirst of [false, true]) {
+    const storage = memoryStorage();
+    const expectedBefore = await readQuickToolsPreferences(storage, 'macos');
+    let revision = 1;
+    const size = async () => (await readQuickToolsPreferences(storage, 'macos')).screenshot.size;
+    const local = () =>
+      writeQuickToolsPreferences(
+        storage,
+        { ...expectedBefore, screenshot: { ...expectedBefore.screenshot, size: 'small' } },
+        new Set(['screenshot.size']),
+      );
+    const sync = async () => {
+      assert.equal(await size(), 'small');
+    };
+    const apply = () =>
+      applyQuickToolsSettingsLocally({
+        storage,
+        platform: 'macos',
+        expectedBefore,
+        expectedRevision: 1,
+        getRevision: () => revision,
+        advanceRevision: () => ++revision,
+        changes: [{ field: 'screenshot.size', before: 'medium', after: 'large' }],
+        onApplied: sync,
+        onConflict: sync,
+      });
+    const result = localFirst
+      ? (await Promise.all([local(), apply()]))[1]
+      : (await Promise.all([apply(), local()]))[0];
+    assert.equal(result.status, localFirst ? 'conflict' : 'applied');
+    assert.equal(revision, localFirst ? 1 : 2);
+    assert.equal(await size(), 'small');
+  }
+});
+
 test('a stale Quick Tools snapshot only patches the requested screenshot fields', async () => {
   const { screenshot } = QUICK_TOOLS_STORAGE_KEYS;
   const stored = { folder: 'saved', color: '#FFCC00', size: 'small', pictureBoxes: false };

@@ -56,10 +56,7 @@ const MAKA_UI_BASE_WRAPPERS = new Map([
 ]);
 
 /** Authoritative token files allowed to define raw cubic-bezier(...) curves. */
-const MOTION_TOKEN_FILES = new Set([
-  'packages/maka-ui/src/tokens/theme.ts',
-  'products/maka/mobile-core/app/theme/tokens.ts',
-]);
+const MOTION_TOKEN_FILES = new Set(['packages/maka-ui/src/tokens/theme.ts']);
 
 /**
  * File-level ratchet for plugins/** and mobile-core/app/** files still importing workbench/app/*.
@@ -109,7 +106,6 @@ export const WORKBENCH_APP_IMPORT_RATCHET = new Set([
   'products/maka/mobile-core/app/spec/forms.tsx',
   'products/maka/mobile-core/app/spec/overlays.tsx',
   'products/maka/mobile-core/app/state/bakaChoices.ts',
-  'products/maka/mobile-core/app/state/chat.ts',
   'products/maka/mobile-core/app/state/chatProjects.ts',
   'products/maka/mobile-core/app/state/historyTurns.ts',
   'products/maka/mobile-core/app/state/modelSelection.ts',
@@ -125,113 +121,28 @@ export const WORKBENCH_APP_IMPORT_RATCHET = new Set([
 ]);
 
 /**
- * Per-file symbol ratchet for workbench/app/** and mobile-core/app/** importing bare nsh/base controls.
- * plugins/**, products/maka/web-nsh/**, and non-wrapper packages/maka-ui/src/** are zero-baseline hard blocks.
+ * Per-file symbol ratchet for workbench/app/** importing bare nsh/base controls.
+ * plugins/**, products/maka/web-nsh/**, products/maka/mobile-core/app/**, and non-wrapper packages/maka-ui/src/** are zero-baseline hard blocks.
  */
-export const NSH_BASE_CONTROL_RATCHET = {
-  'products/maka/mobile-core/app/App.tsx': ['Dialog'],
-  'products/maka/mobile-core/app/CodeBlockModal.tsx': ['Dialog'],
-  'products/maka/mobile-core/app/screens/AutomationEditor.tsx': ['Dialog'],
-  'products/maka/mobile-core/app/screens/chats/AttachmentPreviewModal.tsx': ['Dialog'],
-  'products/maka/mobile-core/app/screens/chats/BakaWorkSheet.tsx': ['Dialog'],
-  'products/maka/mobile-core/app/screens/chats/ChatFamily.tsx': ['Dialog'],
-  'products/maka/mobile-core/app/screens/chats/ChatListScreen.tsx': ['Dialog', 'Tabs'],
-  'products/maka/mobile-core/app/screens/chats/ChatSheet.tsx': ['Dialog'],
-  'products/maka/mobile-core/app/screens/chats/ComposerPendingDock.tsx': ['Dialog'],
-  'products/maka/mobile-core/app/screens/chats/ComputerPreview.tsx': ['Dialog'],
-  'products/maka/mobile-core/app/screens/chats/ProjectFilter.tsx': ['Dialog'],
-  'products/maka/mobile-core/app/screens/chats/PromptTemplateSheet.tsx': ['Dialog'],
-  'products/maka/mobile-core/app/screens/chats/QuoteNoteEditor.tsx': ['Dialog'],
-  'products/maka/mobile-core/app/screens/chats/ReplyImagePreview.tsx': ['Dialog'],
-  'products/maka/mobile-core/app/screens/chats/RunningChats.tsx': ['Dialog'],
-  'products/maka/mobile-core/app/screens/NotesScreen.tsx': ['Dialog'],
-  'products/maka/mobile-core/app/screens/onboarding/AdvancedConnectSheet.tsx': ['Dialog'],
-  'products/maka/mobile-core/app/screens/settings/RolesSettingsScreen.tsx': ['Dialog'],
-  'products/maka/mobile-core/app/screens/settings/SettingsForm.tsx': ['Switch'],
-  'products/maka/mobile-core/app/spec/forms.tsx': ['Select'],
-  'products/maka/mobile-core/app/spec/overlays.tsx': ['Popover'],
-  'products/maka/workbench/app/Automations.tsx': ['Popover'],
-  'products/maka/workbench/app/BakaCapsule.tsx': ['Popover'],
-  'products/maka/workbench/app/ChangesStudio.tsx': ['Popover'],
-  'products/maka/workbench/app/ComposerUsageLimits.tsx': ['Popover'],
-  'products/maka/workbench/app/ConnectionForm.tsx': ['Tabs'],
-  'products/maka/workbench/app/ContextGauge.tsx': ['Popover'],
-  'products/maka/workbench/app/CurrentFile.tsx': ['Popover'],
-  'products/maka/workbench/app/DiscoveryPanel.tsx': ['Menu'],
-  'products/maka/workbench/app/Feedback.tsx': ['Popover'],
-  'products/maka/workbench/app/FinalActions.tsx': ['Menu'],
-  'products/maka/workbench/app/GeneralSettings.tsx': ['Menu', 'Select'],
-  'products/maka/workbench/app/ImportSettings.tsx': ['Popover'],
-  'products/maka/workbench/app/MarkdownToc.tsx': ['Popover'],
-  'products/maka/workbench/app/MessageExportMenu.tsx': ['Menu'],
-  'products/maka/workbench/app/ModalDialog.tsx': ['Dialog'],
-  'products/maka/workbench/app/PullRequestTab.tsx': ['Popover', 'Tabs'],
-  'products/maka/workbench/app/QuickLauncher.tsx': ['Menu'],
-  'products/maka/workbench/app/RecallSearch.tsx': ['Select'],
-  'products/maka/workbench/app/RecentWorkspaces.tsx': ['Select'],
-  'products/maka/workbench/app/RoleSelect.tsx': ['Popover'],
-  'products/maka/workbench/app/RoleSettings.tsx': ['Popover'],
-  'products/maka/workbench/app/RoomPanels.tsx': ['Tabs'],
-  'products/maka/workbench/app/RoomPlanChecks.tsx': ['Popover'],
-  'products/maka/workbench/app/SessionFamily.tsx': ['Menu', 'Popover'],
-  'products/maka/workbench/app/SessionPermissionsSelect.tsx': ['Popover'],
-  'products/maka/workbench/app/SessionTree.tsx': ['Menu'],
-  'products/maka/workbench/app/SettingsPage.tsx': ['Select', 'Tabs'],
-  'products/maka/workbench/app/spec/components.tsx': ['Popover', 'Select'],
-  'products/maka/workbench/app/stage/CompactStageHeader.tsx': ['Menu', 'Popover'],
-  'products/maka/workbench/app/stage/ResourcePane.tsx': ['Tabs'],
-  'products/maka/workbench/app/ThemeEditor.tsx': ['Popover'],
-  'products/maka/workbench/app/trajectory/RequestContextView.tsx': ['Menu'],
-  'products/maka/workbench/app/TrajectoryLedger.tsx': ['Tabs'],
-  'products/maka/workbench/app/TurnNavigation.tsx': ['Popover'],
-  'products/maka/workbench/app/ViewSegment.tsx': ['Tabs'],
-  'products/maka/workbench/app/Workbench.tsx': ['Menu', 'Popover'],
-  'products/maka/workbench/app/WorkspaceBrowser.tsx': ['Select'],
-  'products/maka/workbench/app/WorktreePicker.tsx': ['Popover'],
-};
+export const NSH_BASE_CONTROL_RATCHET = {};
 
 /**
  * Per-file count ratchet for hardcoded fontSize < 12 numeric literals.
- * packages/maka-ui/src/** and products/maka/web-nsh/** are zero-baseline hard blocks.
+ * packages/maka-ui/src/**, products/maka/web-nsh/**, and products/maka/mobile-core/app/** are zero-baseline hard blocks.
  */
-export const SMALL_FONT_SIZE_RATCHET = {
-  'products/maka/workbench/app/BakaPanel.tsx': 1,
-  'products/maka/workbench/app/RoomComposer.tsx': 3,
-  'products/maka/workbench/app/RoomWorkspace.tsx': 1,
-  'products/maka/workbench/app/trajectory/RequestContextView.tsx': 1,
-};
+export const SMALL_FONT_SIZE_RATCHET = {};
 
 /**
  * Per-file count ratchet for business-layer withAlpha(*.text, 0.0x) flat grey washes.
  * Prefer semantic Surface tiers / well / tile recipes instead of translucent ink washes.
  */
-export const FLAT_TEXT_ALPHA_RATCHET = {
-  'products/maka/workbench/app/BakaChoiceCard.tsx': 3,
-  'products/maka/workbench/app/MarkdownBody.tsx': 1,
-  'products/maka/workbench/app/viewers/PreviewTable.tsx': 2,
-};
+export const FLAT_TEXT_ALPHA_RATCHET = {};
 
 /**
  * Per-file count ratchet for raw cubic-bezier(...) strings outside motion token files.
- * packages/maka-ui/src/** (outside tokens/theme.ts), plugins/**, and web-nsh/** are zero-baseline hard blocks.
+ * packages/maka-ui/src/** (outside tokens/theme.ts), plugins/**, web-nsh/**, and mobile-core/app/** are zero-baseline hard blocks.
  */
-export const RAW_CUBIC_BEZIER_RATCHET = {
-  'products/maka/mobile-core/app/screens/chats/ChatScreen.tsx': 1,
-  'products/maka/mobile-core/app/screens/settings/SettingsForm.tsx': 1,
-  'products/maka/mobile-core/app/ui/SearchField.tsx': 1,
-  'products/maka/workbench/app/Attachments.tsx': 2,
-  'products/maka/workbench/app/BakaChoiceCard.tsx': 1,
-  'products/maka/workbench/app/BakaReply.tsx': 2,
-  'products/maka/workbench/app/FileDropHint.tsx': 1,
-  'products/maka/workbench/app/MessageRow.tsx': 3,
-  'products/maka/workbench/app/ModalDialog.tsx': 2,
-  'products/maka/workbench/app/RoomComposer.tsx': 1,
-  'products/maka/workbench/app/RoomReactions.tsx': 2,
-  'products/maka/workbench/app/RoomWorkspace.tsx': 1,
-  'products/maka/workbench/app/TurnNavigation.tsx': 2,
-  'products/maka/workbench/app/TurnPanel.tsx': 2,
-  'products/maka/workbench/app/Workbench.tsx': 1,
-};
+export const RAW_CUBIC_BEZIER_RATCHET = {};
 
 function walk(dir, out = []) {
   if (!existsSync(dir)) return out;
@@ -558,6 +469,7 @@ export function runDesignGuards(repoRoot = root, options = {}) {
           const allowHardBlock =
             rel.startsWith('plugins/') ||
             rel.startsWith('products/maka/web-nsh/') ||
+            rel.startsWith('products/maka/mobile-core/app/') ||
             rel.startsWith('packages/maka-ui/src/');
           const allowedSyms = allowHardBlock ? [] : (NSH_BASE_CONTROL_RATCHET[rel] ?? []);
           const extra = bareControls.filter((sym) => !allowedSyms.includes(sym));
@@ -568,9 +480,11 @@ export function runDesignGuards(repoRoot = root, options = {}) {
 
         if (analysis.smallFontCount > 0) {
           seenSmallFont.set(rel, analysis.smallFontCount);
-          const maxAllowed = rel.startsWith('packages/maka-ui/src/')
-            ? 0
-            : (SMALL_FONT_SIZE_RATCHET[rel] ?? 0);
+          const maxAllowed =
+            rel.startsWith('packages/maka-ui/src/') ||
+            rel.startsWith('products/maka/mobile-core/app/')
+              ? 0
+              : (SMALL_FONT_SIZE_RATCHET[rel] ?? 0);
           if (analysis.smallFontCount > maxAllowed) {
             violations.smallFontSizes.push(
               `${rel} (${analysis.smallFontCount} > baseline ${maxAllowed})`,
@@ -590,9 +504,11 @@ export function runDesignGuards(repoRoot = root, options = {}) {
 
         if (!MOTION_TOKEN_FILES.has(rel) && analysis.cubicBezierCount > 0) {
           seenCubicBezier.set(rel, analysis.cubicBezierCount);
-          const maxAllowed = rel.startsWith('packages/maka-ui/src/')
-            ? 0
-            : (RAW_CUBIC_BEZIER_RATCHET[rel] ?? 0);
+          const maxAllowed =
+            rel.startsWith('packages/maka-ui/src/') ||
+            rel.startsWith('products/maka/mobile-core/app/')
+              ? 0
+              : (RAW_CUBIC_BEZIER_RATCHET[rel] ?? 0);
           if (analysis.cubicBezierCount > maxAllowed) {
             violations.rawCubicBezier.push(
               `${rel} (${analysis.cubicBezierCount} > baseline ${maxAllowed})`,

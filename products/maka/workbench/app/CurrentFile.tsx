@@ -47,8 +47,6 @@ import {
   type EditorRef,
   type EditorSearchResult,
   type EditorSelection,
-  MenuItem,
-  Popover,
   TextView,
 } from 'nsh/base';
 import { WorkbenchInput as Input } from './WorkbenchInput';
@@ -110,6 +108,8 @@ import {
   AnimatedOverlay,
   Button,
   FONT_SIZES,
+  MenuItem,
+  Popover,
   SegmentedControl,
   Tooltip,
   dropdownMotionConfig,
@@ -1909,10 +1909,10 @@ function SourceEditorView(props: {
   const editorValue = (text: string) => text.replace(/\r\n?/g, '\n');
   const originalValue = computed(() => editorValue(originalText()));
   const fullText = () => model.buffer()?.text ?? originalText();
-  const activeSelection = computed(() => {
-    if (preview()) return null;
-    return extractEditorSelection(fullText(), selections().at(-1));
-  });
+  const selectionCache = {};
+  const activeSelection = computed(() =>
+    extractEditorSelection(fullText, preview() ? undefined : selections().at(-1), selectionCache),
+  );
 
   const primaryPosition = (): EditorPosition => {
     const primary = selections().at(-1);
@@ -2198,7 +2198,6 @@ function SourceEditorView(props: {
           align="end"
           offset={4}
           margin={8}
-          {...dropdownMotionConfig(theme(), 'bottom', 'end')}
           open={fileMenu()}
           onOpenChange={({ open }) => fileMenu.set(open)}
           popupStyle={{ ...resolveFloatingSurfaceStyle(theme()), minWidth: 166 }}

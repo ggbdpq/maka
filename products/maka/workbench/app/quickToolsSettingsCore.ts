@@ -18,6 +18,7 @@
  */
 
 import {
+  enqueueLauncherPreference,
   INPUT_SOURCE_STORAGE_KEYS,
   KEEP_INPUT_SOURCE_VALUE,
   normalizeInputSourceId,
@@ -46,7 +47,7 @@ import {
 import {
   interceptGlobalShortcut,
   MAX_ALIAS_LENGTH,
-  migrateChoices,
+  loadChoices,
   normalAlias,
   parseChoices,
   recordable,
@@ -250,6 +251,10 @@ export async function readQuickToolsPreferences(
   storage: StorageBackend,
   platform: QuickToolsPlatform,
 ): Promise<QuickToolsPreferences> {
+  return (await readQuickToolsSnapshot(storage, platform)).settings;
+}
+
+async function readQuickToolsSnapshot(storage: StorageBackend, platform: QuickToolsPlatform) {
   const apple = platform === 'macos';
   const [rawEnabled, rawLauncher, rawInputSource, rawCommands, rawLimit, rawSync, rawScreenshot] =
     await Promise.all([
@@ -269,11 +274,14 @@ export async function readQuickToolsPreferences(
       : DEFAULT_LAUNCHER_SHORTCUT;
 
   let parsedCommands: Record<string, QuickCommandChoice> = {};
+  let commandState: 'ready' | 'partial' | 'unreadable';
   try {
-    const migrated = migrateChoices(parseChoices(rawCommands));
-    parsedCommands = normalizeCommandsForPlatform(migrated.value, launcherShortcut, apple);
+    const damaged = new Map<string, unknown>();
+    const { value } = loadChoices(rawCommands, damaged);
+    parsedCommands = normalizeCommandsForPlatform(value, launcherShortcut, apple);
+    commandState = damaged.size ? 'partial' : 'ready';
   } catch {
-    parsedCommands = {};
+    commandState = 'unreadable';
   }
 
   const numericLimit = Number(rawLimit);
@@ -288,7 +296,7 @@ export async function readQuickToolsPreferences(
 
   const defaultInputSource = apple ? normalizeInputSourceId(rawInputSource) : null;
 
-  return {
+  const settings: QuickToolsPreferences = {
     toolsEnabled,
     launcherShortcut,
     ...(defaultInputSource ? { defaultInputSource } : {}),
@@ -297,6 +305,7 @@ export async function readQuickToolsPreferences(
     quickQaSyncQuestions,
     screenshot,
   };
+  return { settings, commandState };
 }
 
 export async function writeQuickToolsPreferences(
@@ -336,11 +345,11 @@ async function writePreferenceBatch(
     writes.set(keys.quickQaSyncQuestions, String(next.quickQaSyncQuestions));
   }
   const batch = await Promise.all(
-    Array.from(writes, async ([key, value]) => ({
-      key,
-      value,
-      before: await storage.getItem(key),
-    })),
+    Array.from(writes, async ([key, value]) => {
+      const before = await storage.getItem(key);
+      if (key === keys.commands) parseChoices(before);
+      return { key, value, before };
+    }),
   );
   if (screenshot) {
     const key = keys.screenshot;
@@ -686,8 +695,20 @@ export interface LocalQuickToolsApplyParams {
 export async function applyQuickToolsSettingsLocally(
   params: LocalQuickToolsApplyParams,
 ): Promise<QuickToolsSettingsAnswer> {
+  if (params.changes.some((change) => change.field === 'defaultInputSource')) {
+    return enqueueLauncherPreference(() => applyLocalChanges(params));
+  }
+  return applyLocalChanges(params);
+}
+
+async function applyLocalChanges(
+  params: LocalQuickToolsApplyParams,
+): Promise<QuickToolsSettingsAnswer> {
   const currentRevision = params.getRevision();
-  const currentSettings = await readQuickToolsPreferences(params.storage, params.platform);
+  const { settings: currentSettings, commandState } = await readQuickToolsSnapshot(
+    params.storage,
+    params.platform,
+  );
 
   const { conflict, conflictingFields } = detectCasConflicts(
     currentRevision,
@@ -717,6 +738,13 @@ export async function applyQuickToolsSettingsLocally(
   );
 
   if (affectsShortcuts && params.reconcileShortcuts) {
+    if (
+      commandState === 'unreadable' ||
+      (commandState === 'partial' &&
+        params.changes.some(({ field }) => field.startsWith('commands.')))
+    ) {
+      throw new Error('The quick tool shortcuts are damaged.');
+    }
     const failures = await params.reconcileShortcuts(next, changedFields);
     if (failures.length > 0) {
       return {
@@ -923,8 +951,8 @@ export function startQuickToolsSyncEngine(params: QuickToolsSyncEngineParams): (
     expectedBefore: QuickToolsPreferences,
     changes: readonly QuickToolsPreferenceChange[],
   ): Promise<QuickToolsSettingsAnswer> =>
-    serialize(async () =>
-      applyQuickToolsSettingsLocally({
+    serialize(async () => {
+      const result = await applyQuickToolsSettingsLocally({
         storage,
         platform: desktopPlatform,
         getRevision: () => revision,
@@ -936,15 +964,14 @@ export function startQuickToolsSyncEngine(params: QuickToolsSyncEngineParams): (
         expectedBefore,
         changes,
         reconcileShortcuts: getQuickToolsShortcutReconciler() ?? undefined,
-        onApplied: async (next, nextRevision, changedFields) => {
-          publishQuickToolsExternalApply(next, changedFields);
-          await pushSnapshot(next, nextRevision);
-        },
-        onConflict: async (current, currentRevision) => {
-          await pushSnapshot(current, currentRevision);
-        },
-      }),
-    );
+        onApplied: (next, _revision, changedFields) =>
+          publishQuickToolsExternalApply(next, changedFields),
+      });
+      // Order remote snapshots on the sync queue without blocking local launcher writes.
+      if (result.status === 'applied') await pushSnapshot(result.settings, result.revision);
+      if (result.status === 'conflict') await pushSnapshot(result.settings, result.actualRevision);
+      return result;
+    });
 
   const stopBridge = registerQuickToolsAgentBridge(currentBridge());
 

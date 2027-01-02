@@ -23,17 +23,28 @@ import {
   keyboardFrame,
   safeArea,
   signal,
+  split,
   Text,
   untracked,
   View,
   type JSX,
   type ViewStyle,
 } from 'nsh';
-import { Dialog as BaseDialog, Presence, type DialogChangeReason } from 'nsh/base';
-import { FONT_WEIGHTS, proportionalLineHeight } from '../tokens/index.ts';
+import {
+  Dialog as BaseDialog,
+  Presence,
+  type DialogChangeReason,
+  type DialogProps as BaseDialogProps,
+} from 'nsh/base';
+import { FONT_WEIGHTS, MOTION_TW, proportionalLineHeight } from '../tokens/index.ts';
 import { useResolvedTheme, useUiOverlays } from '../runtime/context.tsx';
 import { IconButton } from './Button.tsx';
-import { MODAL_WIDTHS, resolveSurfaceStyle, type ModalSize } from './recipes.ts';
+import {
+  MODAL_WIDTHS,
+  resolveSheetDialogMotion,
+  resolveSurfaceStyle,
+  type ModalSize,
+} from './recipes.ts';
 
 export type ModalHeaderProps = {
   title: string;
@@ -92,6 +103,172 @@ export function ModalHeader(props: ModalHeaderProps): JSX.Element {
         </Text>
       </If>
     </View>
+  );
+}
+
+export type DialogProps = BaseDialogProps & {
+  /** Optional Tailwind starting classes for `Presence` enter transitions (e.g. `opacity-0 scale-[0.96]`). */
+  startingClass?: string;
+  /** Optional Tailwind ending classes for `Presence` exit transitions. */
+  endingClass?: string;
+};
+
+function TrackedBaseDialog(props: BaseDialogProps): JSX.Element {
+  const [own, rest] = split(props, ['onOpen', 'onClose']);
+  const overlays = useUiOverlays();
+  const theme = () => useResolvedTheme();
+  const animated = () => !theme().terminal && !theme().reducedMotion;
+  let release: (() => void) | null = overlays.trackModalSurface();
+  const releaseModal = () => {
+    const fn = release;
+    release = null;
+    fn?.();
+  };
+  const acquireModal = () => {
+    if (!release) release = overlays.trackModalSurface();
+  };
+  cleanup(releaseModal);
+  return (
+    <BaseDialog
+      {...rest}
+      animation={animated() ? rest.animation : 'none'}
+      onOpen={(event) => {
+        acquireModal();
+        own.onOpen?.(event);
+      }}
+      onClose={() => {
+        releaseModal();
+        own.onClose?.();
+      }}
+    />
+  );
+}
+
+/**
+ * Layer 3 modal dialog host over `nsh/base` `Dialog`.
+ * Automatically registers the open modal surface with `UiContext.ui.overlays.trackModalSurface()`,
+ * disables native animations under `terminal` / `reducedMotion`, and drives optional `Presence`
+ * backdrop + body enter/exit transitions strictly via theme motion tokens and `MOTION_TW`.
+ */
+export function Dialog(props: DialogProps): JSX.Element {
+  const [anim, dialog] = split(props, ['startingClass', 'endingClass']);
+  if (anim.startingClass == null && anim.endingClass == null) {
+    return (
+      <If when={props.open !== false}>
+        <TrackedBaseDialog {...dialog} />
+      </If>
+    );
+  }
+
+  const [body, host] = split(dialog, [
+    'open',
+    'children',
+    'class',
+    'style',
+    'backdropClass',
+    'backdropStyle',
+    'backdropTestID',
+    'onOpenChange',
+    'onClose',
+  ]);
+  const theme = () => useResolvedTheme();
+  const animated = () => !theme().terminal && !theme().reducedMotion;
+  const phase = signal<'open' | 'closing' | 'closed'>('closed');
+
+  const close = () => {
+    if (untracked(phase) !== 'open') return;
+    if (animated()) {
+      phase.set('closing');
+    } else {
+      phase.set('closed');
+      body.onClose?.();
+    }
+  };
+
+  effect(() => {
+    if (body.open !== false) phase.set('open');
+    else close();
+  });
+
+  const cancel = ({ reason }: { reason: DialogChangeReason }) => {
+    if (untracked(phase) !== 'open') return;
+    host.onCancel?.({ reason });
+    const allowed =
+      reason === 'swipe'
+        ? host.closeOnSwipe
+        : reason === 'cancel'
+          ? host.closeOnEscape
+          : host.closeOnBackdropPress;
+    if (allowed !== false) {
+      close();
+      body.onOpenChange?.({ open: false, reason });
+    }
+  };
+
+  const duration = () =>
+    phase() === 'open' ? theme().motion.overlayEnter : theme().motion.overlayExit;
+
+  return (
+    <If when={phase() !== 'closed'}>
+      <TrackedBaseDialog
+        {...host}
+        animation="none"
+        closeOnEscape={false}
+        closeOnBackdropPress={false}
+        closeOnSwipe={false}
+        onCancel={cancel}
+        style={{ flex: 1, pointerEvents: 'box-none' }}
+      >
+        <If when={body.backdropClass != null || body.backdropStyle != null}>
+          <Presence
+            when={phase() === 'open'}
+            class={
+              animated()
+                ? `absolute inset-0 transition-opacity duration-${duration()} ${MOTION_TW.ease} ${MOTION_TW.reduce}`
+                : 'absolute inset-0'
+            }
+            startingClass={!animated() || anim.startingClass == null ? undefined : 'opacity-0'}
+            endingClass={
+              !animated() || anim.endingClass == null
+                ? undefined
+                : `opacity-0 duration-${theme().motion.overlayExit}`
+            }
+            style={phase() === 'open' ? undefined : { pointerEvents: 'none' }}
+          >
+            <View
+              testID={body.backdropTestID}
+              class={`absolute inset-0 ${body.backdropClass ?? ''}`}
+              style={[
+                body.backdropStyle,
+                phase() === 'open' ? undefined : { pointerEvents: 'none' },
+              ]}
+              focusable={false}
+              accessibilityElementsHidden
+              onPress={() => cancel({ reason: 'backdropPress' })}
+            />
+          </Presence>
+        </If>
+        <Presence
+          when={phase() === 'open'}
+          class={
+            animated()
+              ? `transition-[opacity,transform] duration-${duration()} ${MOTION_TW.ease} ${MOTION_TW.reduce} ${body.class ?? ''}`
+              : body.class
+          }
+          style={[body.style, phase() === 'open' ? undefined : { pointerEvents: 'none' }]}
+          startingClass={animated() ? anim.startingClass : undefined}
+          endingClass={animated() ? anim.endingClass : undefined}
+          onClose={() => {
+            if (untracked(phase) === 'closing') {
+              phase.set('closed');
+              body.onClose?.();
+            }
+          }}
+        >
+          {body.children}
+        </Presence>
+      </TrackedBaseDialog>
+    </If>
   );
 }
 
@@ -320,5 +497,45 @@ export function ModalDialog(props: ModalDialogProps): JSX.Element {
         </Presence>
       </BaseDialog>
     </If>
+  );
+}
+
+export type SheetDialogProps = BaseDialogProps;
+
+/**
+ * Layer 3 native presentation dialog primitive over `nsh/base` `Dialog` for mobile
+ * `pageSheet`, `formSheet`, and `fullScreen` presentations. Enforces reduced-motion
+ * accessibility (disabling slide/fade animations and iOS zoom transitions) and tracks
+ * open modal surfaces with `UiContext.ui.overlays.trackModalSurface()`.
+ */
+export function SheetDialog(props: SheetDialogProps): JSX.Element {
+  const [own, rest] = split(props, ['open', 'presentation', 'animation', 'ios', 'children']);
+  const theme = () => useResolvedTheme();
+  const overlays = useUiOverlays();
+  const isOpen = () => own.open !== false;
+  const motion = () =>
+    resolveSheetDialogMotion({
+      presentation: own.presentation,
+      animation: own.animation,
+      ios: own.ios,
+      reducedMotion: theme().reducedMotion || theme().terminal,
+    });
+
+  effect(() => {
+    if (!isOpen()) return;
+    const release = overlays.trackModalSurface();
+    cleanup(release);
+  });
+
+  return (
+    <BaseDialog
+      {...rest}
+      open={own.open}
+      presentation={own.presentation}
+      animation={motion().animation}
+      ios={motion().ios}
+    >
+      {own.children}
+    </BaseDialog>
   );
 }

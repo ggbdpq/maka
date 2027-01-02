@@ -32,6 +32,7 @@ import {
   STATUS_DOT_SIZE,
   SURFACE_LEVELS,
   capsuleRadius,
+  compositeOver,
   concentricRadius,
   contrast,
   isSharpCornerLook,
@@ -105,7 +106,10 @@ import {
   resolveScrollFadeEdgeLength,
   resolveSegmentedRecipe,
   resolveSurfaceStyle,
+  resolveSheetDialogMotion,
+  resolveTabRecipe,
   resolveSwitchRecipe,
+  resolveTabStripRecipe,
   resolveTextFieldRecipe,
   resolveToolbarControlStyle,
   resolveTooltipDelay,
@@ -886,6 +890,12 @@ test('bauhaus and zero-radius sharp looks enforce 0px corners across all compone
       assert.equal(resolvePillRecipe(theme, { tone: 'accent', size: 'md' }).borderRadius, 0);
       assert.equal(resolveSegmentedRecipe(theme).wellRadius, 0);
       assert.equal(resolveSegmentedRecipe(theme).segmentRadius, 0);
+      for (const variant of ['underline', 'pill', 'segmented', 'strip']) {
+        const tab = resolveTabRecipe(theme, { variant });
+        assert.equal(tab.trackRadius, 0, `variant ${variant} trackRadius must stay 0px`);
+        assert.equal(tab.tabRadius, 0, `variant ${variant} tabRadius must stay 0px`);
+        assert.equal(tab.indicatorRadius, 0, `variant ${variant} indicatorRadius must stay 0px`);
+      }
       assert.equal(resolveComposerTrayStyle(theme).borderRadius, 0);
       assert.equal(resolveAsyncProgressRecipe(theme, 'panel', 'running').trackRadius, 0);
       assert.equal(resolveCollectionRecipe(theme).skeletonRowRadius, 0);
@@ -1207,4 +1217,180 @@ test('delayed loading controller suppresses 200ms short loads and holds 320ms lo
   assert.equal(visible, false);
   assert.equal(Date.now() - start, 800);
   ctrl.dispose();
+});
+
+test('resolveSwitchRecipe touch sizing respects mobile geometry, sharp looks, and RTL travel', () => {
+  const light = resolveTheme({ environment: { systemColorScheme: 'light' } });
+  const touchOff = resolveSwitchRecipe(light, { checked: false, touch: true });
+  const touchOnLtr = resolveSwitchRecipe(light, { checked: true, touch: true, rtl: false });
+  const touchOnRtl = resolveSwitchRecipe(light, { checked: true, touch: true, rtl: true });
+  assert.equal(touchOff.trackWidth, 44);
+  assert.equal(touchOff.trackHeight, 26);
+  assert.equal(touchOff.trackPadding, 2);
+  assert.equal(touchOff.thumbSize, 22);
+  assert.equal(touchOnLtr.thumbTranslateX, 18);
+  assert.equal(touchOnRtl.thumbTranslateX, -18);
+
+  const bauhaus = resolveTheme({
+    look: presetLooks.bauhaus,
+    environment: { systemColorScheme: 'dark' },
+  });
+  const sharpTouch = resolveSwitchRecipe(bauhaus, { checked: true, touch: true });
+  assert.equal(sharpTouch.trackRadius, 0);
+  assert.equal(sharpTouch.thumbRadius, 0);
+
+  // Across all 36 built-in themes x 2 host surfaces (72 pairs per state), both checked and
+  // unchecked Switch track boundaries must achieve >= 3.0:1 (highContrast >= 4.5:1), plus
+  // mobile Android light/dark settings surfaces (#FFFFFF / #1C1C1E).
+  for (const [name, look] of Object.entries(presetLooks)) {
+    for (const scheme of ['light', 'dark']) {
+      for (const highContrast of [false, true]) {
+        const theme = resolveTheme({
+          look,
+          environment: { systemColorScheme: scheme },
+          accessibility: { highContrast },
+        });
+        const minBoundary = highContrast ? 4.5 : 3.0;
+        const surfaces = [
+          theme.surfaces.panel.background,
+          theme.surfaces.group.background,
+          ...(name === 'default' ? [scheme === 'dark' ? '#1c1c1e' : '#ffffff'] : []),
+        ];
+        for (const checked of [false, true]) {
+          const sw = resolveSwitchRecipe(theme, { checked, touch: true });
+          for (const bg of surfaces) {
+            const opaqueFill = compositeOver(sw.trackBackgroundColor, bg);
+            const fillRatio = contrast(opaqueFill, bg);
+            const borderRatio = sw.trackBorderColor
+              ? contrast(compositeOver(sw.trackBorderColor, bg), bg)
+              : 0;
+            assert.ok(
+              Math.max(fillRatio, borderRatio) >= minBoundary,
+              `${name}/${scheme}/hc=${highContrast} Switch(checked=${checked}) track boundary on ${bg} below ${minBoundary} (fill=${fillRatio.toFixed(2)}, border=${borderRatio.toFixed(2)})`,
+            );
+          }
+        }
+      }
+    }
+  }
+});
+
+test('resolveTabStripRecipe meets >= 3.0:1 contrast across all 36 built-in themes and 0px corners in bauhaus', () => {
+  for (const [name, look] of Object.entries(presetLooks)) {
+    for (const scheme of ['light', 'dark']) {
+      for (const highContrast of [false, true]) {
+        const theme = resolveTheme({
+          look,
+          environment: { systemColorScheme: scheme },
+          accessibility: { highContrast },
+        });
+        const recipe = resolveTabStripRecipe(theme);
+        for (const bg of [theme.surfaces.panel.background, theme.surfaces.group.background]) {
+          const ratio = contrast(recipe.indicatorColor, bg);
+          assert.ok(
+            ratio >= 3.0,
+            `${name}/${scheme}/hc=${highContrast} TabStrip indicator below 3.0: ${ratio.toFixed(2)}`,
+          );
+        }
+        if (name === 'bauhaus') {
+          assert.equal(recipe.indicatorRadius, 0, 'bauhaus TabStrip indicator must stay 0px');
+        }
+      }
+    }
+  }
+});
+
+test('resolveSheetDialogMotion enforces reducedMotion for animations and iOS zoom transitions', () => {
+  const sheetDefault = resolveSheetDialogMotion({
+    presentation: 'pageSheet',
+    ios: { zoomTransition: 'pill' },
+    reducedMotion: false,
+  });
+  assert.equal(sheetDefault.animation, 'slide');
+  assert.equal(sheetDefault.ios?.zoomTransition, 'pill');
+
+  const fullDefault = resolveSheetDialogMotion({
+    presentation: 'fullScreen',
+    reducedMotion: false,
+  });
+  assert.equal(fullDefault.animation, 'fade');
+
+  const explicitNone = resolveSheetDialogMotion({
+    presentation: 'pageSheet',
+    animation: 'none',
+    reducedMotion: false,
+  });
+  assert.equal(explicitNone.animation, 'none');
+
+  const reduced = resolveSheetDialogMotion({
+    presentation: 'fullScreen',
+    animation: 'fade',
+    ios: { zoomTransition: 'photo-1' },
+    reducedMotion: true,
+  });
+  assert.equal(reduced.animation, 'none');
+  assert.equal(reduced.ios?.zoomTransition, undefined);
+});
+
+test('resolveTabRecipe passes WCAG AA/AAA across all 36 built-in themes, all 4 variants, and enforces selected != hover', () => {
+  for (const [lookId, look] of Object.entries(presetLooks)) {
+    for (const scheme of ['light', 'dark']) {
+      for (const highContrast of [false, true]) {
+        const theme = resolveTheme({
+          look,
+          environment: { systemColorScheme: scheme, os: 'macos', idiom: 'desktop' },
+          accessibility: { highContrast },
+        });
+        const minText = highContrast ? 7.0 : 4.5;
+        const minUi = highContrast ? 4.5 : 3.0;
+        for (const variant of ['underline', 'pill', 'segmented', 'strip']) {
+          for (const surface of ['canvas', 'panel', 'group', 'sheet', 'modal']) {
+            const tab = resolveTabRecipe(theme, { variant, surface });
+            const label = `${lookId}/${scheme}/hc=${highContrast}/${variant}/${surface}`;
+            const hostBg =
+              variant === 'segmented'
+                ? tab.trackBackgroundColor
+                : theme.surfaces[surface].background;
+            const hoverBg = resolveOpaqueLayer(tab.hoverBackgroundColor, hostBg);
+            const pressBg = resolveOpaqueLayer(tab.pressBackgroundColor, hostBg);
+            const selectedBg =
+              variant === 'underline'
+                ? hostBg
+                : resolveOpaqueLayer(tab.indicatorBackgroundColor, hostBg);
+
+            assert.ok(
+              contrast(tab.selectedTextColor, selectedBg) >= minText,
+              `${label}: selectedText ${contrast(tab.selectedTextColor, selectedBg).toFixed(2)} < ${minText}`,
+            );
+            for (const [stateName, bg] of [
+              ['rest', hostBg],
+              ['hover', hoverBg],
+              ['press', pressBg],
+            ]) {
+              assert.ok(
+                contrast(tab.unselectedTextColor, bg) >= minText,
+                `${label}: unselectedText on ${stateName} ${contrast(tab.unselectedTextColor, bg).toFixed(2)} < ${minText}`,
+              );
+            }
+            assert.ok(
+              contrast(tab.disabledTextColor, hostBg) >= minText,
+              `${label}: disabledText ${contrast(tab.disabledTextColor, hostBg).toFixed(2)} < ${minText}`,
+            );
+            if (variant === 'underline') {
+              assert.ok(
+                contrast(tab.indicatorBackgroundColor, hostBg) >= minUi,
+                `${label}: underline indicator ${contrast(tab.indicatorBackgroundColor, hostBg).toFixed(2)} < ${minUi}`,
+              );
+            } else {
+              assert.notEqual(
+                tab.indicatorBackgroundColor,
+                tab.hoverBackgroundColor,
+                `${label}: selected indicator must never reuse hover fill`,
+              );
+            }
+          }
+        }
+      }
+    }
+  }
 });

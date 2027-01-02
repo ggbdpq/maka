@@ -471,6 +471,20 @@ test('findLiteralRanges aligns Unicode simple case folding (final sigma, long s,
   assert.deepEqual(findLiteralRanges('Kelvin', 'k'), [{ start: 0, end: 1 }]);
 });
 
+test('Greek symbol hits survive loading history in both directions', () => {
+  for (const [symbol, letter] of ['ϐβ', 'ϑθ', 'ϕφ', 'ϖπ', 'ϰκ', 'ϱρ', 'ϵε']) {
+    for (const query of [symbol, letter, letter.toUpperCase()]) {
+      const text = `İ🧪 ${symbol} ${letter} x`;
+      const expected = [
+        { start: 4, end: 5 },
+        { start: 6, end: 7 },
+      ];
+      assert.deepEqual(findQueryRanges(text, query), expected);
+      assert.deepEqual(findTermRanges(text, [query, 'none']), expected);
+    }
+  }
+});
+
 test('micro sign and Greek mu keep the same source ranges when history loads', () => {
   for (const query of ['µs', 'μs', 'Μs']) {
     const text = '🧪 µs μs Μs ms';
@@ -840,4 +854,10 @@ test('collectHydratedRowTailPages accumulates multi-page tail chunks for a singl
   });
   assert.equal(capped.kind, 'ok');
   assert.equal(capFetches, 2);
+});
+
+test('expanded lowercase text keeps a later matching term when the first term misses', () => {
+  const text = 'İ😀 ΟΣ';
+  assert.deepEqual(findQueryRanges(text, 'absent missing', 'terms'), []);
+  assert.deepEqual(findQueryRanges(text, 'absent ος', 'terms'), [{ start: 4, end: 6 }]);
 });

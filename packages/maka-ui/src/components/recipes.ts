@@ -1032,6 +1032,192 @@ export function resolveSegmentedRecipe(
   };
 }
 
+export type TabVariant = 'underline' | 'pill' | 'segmented' | 'strip';
+
+export type TabRecipe = {
+  variant: TabVariant;
+  surface: SurfaceLevel;
+  trackPadding: number;
+  trackGap: number;
+  trackRadius: number;
+  trackBackgroundColor: string;
+  trackBorderColor: string | undefined;
+  trackBorderWidth: number;
+  trackBoxShadow: string | undefined;
+  tabRadius: number;
+  tabMinHeight: number;
+  tabPaddingHorizontal: number;
+  indicatorRadius: number;
+  indicatorBackgroundColor: string;
+  indicatorBoxShadow: string | undefined;
+  indicatorBorderColor: string | undefined;
+  indicatorBorderWidth: number;
+  selectedTextColor: string;
+  unselectedTextColor: string;
+  disabledTextColor: string;
+  hoverBackgroundColor: string;
+  pressBackgroundColor: string;
+};
+
+/**
+ * Resolves composable `Tabs` / `Tab` recipes across all four canonical tab presentations
+ * (`underline`, `pill`, `segmented`, `strip`) with WCAG AA/AAA foreground contrast,
+ * dedicated `selected` surfaces distinct from hover, and sharp 0px corner enforcement on
+ * `bauhaus` / zero-radius / terminal looks.
+ */
+export function resolveTabRecipe(
+  theme: ResolvedTheme,
+  options: {
+    variant?: TabVariant;
+    surface?: SurfaceLevel;
+    size?: 'sm' | 'md';
+  } = {},
+): TabRecipe {
+  const variant = options.variant ?? 'pill';
+  const surface = options.surface ?? 'panel';
+  const size = options.size ?? 'md';
+  const terminal = theme.terminal;
+  const sharp = terminal || isSharpCornerLook(theme.look);
+  const c = theme.colors;
+  const hostTier = theme.surfaces[surface];
+  const hostBg = hostTier.background;
+  const contrastCtx = { dark: darkBackground(hostBg), highContrast: theme.highContrast };
+
+  const tabMinHeight = terminal ? 22 : size === 'sm' ? 26 : 30;
+  const tabPaddingHorizontal = terminal ? 6 : size === 'sm' ? 8 : 10;
+
+  if (variant === 'segmented') {
+    const seg = resolveSegmentedRecipe(theme, { size });
+    const disabledTextColor = resolveReadableToneAcross(
+      c.muted,
+      [seg.wellBackgroundColor],
+      contrastCtx,
+    );
+    return {
+      variant,
+      surface,
+      trackPadding: seg.wellPadding,
+      trackGap: 2,
+      trackRadius: sharp ? 0 : seg.wellRadius,
+      trackBackgroundColor: seg.wellBackgroundColor,
+      trackBorderColor: seg.wellBorderColor,
+      trackBorderWidth: seg.wellBorderWidth,
+      trackBoxShadow: seg.wellBoxShadow,
+      tabRadius: sharp ? 0 : seg.segmentRadius,
+      tabMinHeight: seg.segmentMinHeight,
+      tabPaddingHorizontal,
+      indicatorRadius: sharp ? 0 : seg.segmentRadius,
+      indicatorBackgroundColor: seg.selectedBackgroundColor,
+      indicatorBoxShadow: seg.selectedBoxShadow,
+      indicatorBorderColor: theme.highContrast && !terminal ? c.line : undefined,
+      indicatorBorderWidth: theme.highContrast && !terminal ? theme.geometry.lineWidth : 0,
+      selectedTextColor: seg.selectedForegroundColor,
+      unselectedTextColor: seg.unselectedForegroundColor,
+      disabledTextColor,
+      hoverBackgroundColor: seg.hoverBackgroundColor,
+      pressBackgroundColor: seg.pressBackgroundColor,
+    };
+  }
+
+  const hoverLayer = hostTier.states.hover;
+  const pressLayer = hostTier.states.press;
+  const hoverBg = terminal ? c.raised : resolveOpaqueLayer(hoverLayer, hostBg);
+  const pressBg = terminal ? c.pressed : resolveOpaqueLayer(pressLayer, hostBg);
+
+  if (variant === 'underline') {
+    const indicatorColor = resolveReadableToneAcross(
+      c.accent,
+      [hostBg],
+      contrastCtx,
+      theme.highContrast ? 4.5 : 3.0,
+    );
+    const selectedTextColor = resolveReadableToneAcross(
+      c.accentText,
+      [hostBg, hoverBg, pressBg],
+      contrastCtx,
+    );
+    const unselectedTextColor = resolveReadableToneAcross(
+      hostTier.foregrounds.secondary,
+      [hostBg, hoverBg, pressBg],
+      contrastCtx,
+    );
+    const disabledTextColor = resolveReadableToneAcross(
+      hostTier.foregrounds.muted,
+      [hostBg],
+      contrastCtx,
+    );
+    return {
+      variant,
+      surface,
+      trackPadding: 0,
+      trackGap: 2,
+      trackRadius: 0,
+      trackBackgroundColor: 'transparent',
+      trackBorderColor: c.lineSoft,
+      trackBorderWidth: theme.geometry.lineWidth,
+      trackBoxShadow: undefined,
+      tabRadius: 0,
+      tabMinHeight,
+      tabPaddingHorizontal,
+      indicatorRadius: sharp ? 0 : 1,
+      indicatorBackgroundColor: indicatorColor,
+      indicatorBoxShadow: undefined,
+      indicatorBorderColor: undefined,
+      indicatorBorderWidth: 0,
+      selectedTextColor,
+      unselectedTextColor,
+      disabledTextColor,
+      hoverBackgroundColor: hoverLayer,
+      pressBackgroundColor: pressLayer,
+    };
+  }
+
+  // 'pill' and 'strip' share host-surface selected indicator and concentric control radius.
+  const tabRadius = sharp ? 0 : resolveThemeCornerRadius(theme, { kind: 'control' });
+  const selectedLayer = terminal ? c.raised : hostTier.states.selected;
+  const selectedBg = terminal ? c.raised : resolveOpaqueLayer(selectedLayer, hostBg);
+  const selectedTextColor = resolveReadableToneAcross(
+    hostTier.foregrounds.text,
+    [selectedBg],
+    contrastCtx,
+  );
+  const unselectedTextColor = resolveReadableToneAcross(
+    hostTier.foregrounds.secondary,
+    [hostBg, hoverBg, pressBg],
+    contrastCtx,
+  );
+  const disabledTextColor = resolveReadableToneAcross(
+    hostTier.foregrounds.muted,
+    [hostBg],
+    contrastCtx,
+  );
+
+  return {
+    variant,
+    surface,
+    trackPadding: 0,
+    trackGap: variant === 'strip' ? 2 : 4,
+    trackRadius: 0,
+    trackBackgroundColor: 'transparent',
+    trackBorderColor: undefined,
+    trackBorderWidth: 0,
+    trackBoxShadow: undefined,
+    tabRadius,
+    tabMinHeight,
+    tabPaddingHorizontal,
+    indicatorRadius: tabRadius,
+    indicatorBackgroundColor: selectedLayer,
+    indicatorBoxShadow: undefined,
+    indicatorBorderColor: theme.highContrast && !terminal ? c.line : undefined,
+    indicatorBorderWidth: theme.highContrast && !terminal ? theme.geometry.lineWidth : 0,
+    selectedTextColor,
+    unselectedTextColor,
+    disabledTextColor,
+    hoverBackgroundColor: hoverLayer,
+    pressBackgroundColor: pressLayer,
+  };
+}
+
 export type SurfaceStyleOptions = {
   level: SurfaceLevel;
   variant?: SurfaceVariant;
@@ -1189,11 +1375,12 @@ export type SwitchRecipe = {
  */
 export function resolveSwitchRecipe(
   theme: ResolvedTheme,
-  options: { checked: boolean; disabled?: boolean; rtl?: boolean },
+  options: { checked: boolean; disabled?: boolean; rtl?: boolean; touch?: boolean },
 ): SwitchRecipe {
-  const trackWidth = 32;
-  const trackHeight = 16;
-  const trackPadding = 3;
+  const touch = Boolean(options.touch) && !theme.terminal;
+  const trackWidth = touch ? 44 : 32;
+  const trackHeight = touch ? 26 : 16;
+  const trackPadding = touch ? 2 : 3;
   const thumbSize = trackHeight - trackPadding * 2;
   const travel = trackWidth - trackPadding * 2 - thumbSize;
   const thumbTranslateX = options.checked ? (options.rtl ? -travel : travel) : 0;
@@ -1206,18 +1393,26 @@ export function resolveSwitchRecipe(
   const panelBg = theme.surfaces.panel.background;
   const groupBg = theme.surfaces.group.background;
 
+  const boundaryMin = theme.highContrast ? 4.5 : 3.0;
+
   if (options.checked) {
     const thumbColor =
       contrast(c.onAccent, c.accent) >= 3.0
         ? c.onAccent
         : resolveOnSolidColor(c.accent, theme).foreground;
+    const needsTrackBorder =
+      theme.highContrast ||
+      Math.min(contrast(c.accent, panelBg), contrast(c.accent, groupBg)) < boundaryMin;
+    const trackBorderColor = needsTrackBorder
+      ? resolveReadableToneAcross(c.line, [panelBg, groupBg], theme, boundaryMin)
+      : undefined;
     return {
       trackWidth,
       trackHeight,
       trackPadding,
       trackRadius,
       trackBackgroundColor: c.accent,
-      trackBorderColor: undefined,
+      trackBorderColor,
       thumbSize,
       thumbRadius,
       thumbBackgroundColor: thumbColor,
@@ -1225,7 +1420,8 @@ export function resolveSwitchRecipe(
     };
   }
 
-  // Unchecked state: ensure thumb vs composited track >= 3.0:1 on both panel and group surfaces.
+  // Unchecked state: ensure thumb vs composited track >= 3.0:1 and track boundary >= 3.0:1
+  // (>= 4.5:1 in highContrast) on both panel and group surfaces across all 36 built-in themes.
   const trackAlpha = theme.dark
     ? theme.highContrast
       ? 0.34
@@ -1243,6 +1439,12 @@ export function resolveSwitchRecipe(
     theme,
     3.0,
   );
+  const needsTrackBorder =
+    theme.highContrast ||
+    Math.min(contrast(opaqueOnPanel, panelBg), contrast(opaqueOnGroup, groupBg)) < boundaryMin;
+  const trackBorderColor = needsTrackBorder
+    ? resolveReadableToneAcross(c.line, [panelBg, groupBg], theme, boundaryMin)
+    : undefined;
 
   return {
     trackWidth,
@@ -1250,7 +1452,7 @@ export function resolveSwitchRecipe(
     trackPadding,
     trackRadius,
     trackBackgroundColor: trackBg,
-    trackBorderColor: theme.highContrast ? c.line : undefined,
+    trackBorderColor,
     thumbSize,
     thumbRadius,
     thumbBackgroundColor: thumbColor,
@@ -3009,6 +3211,66 @@ export function resolveScrollFadeEdgeLength(
   if (edges === 'start') return { start: fadeSize };
   if (edges === 'end') return { end: fadeSize };
   return fadeSize;
+}
+
+export type TabStripRecipe = {
+  readonly indicatorColor: string;
+  readonly indicatorThickness: number;
+  readonly indicatorRadius: number;
+};
+
+/**
+ * Resolves `TabStrip` indicator color and geometry with >= 3.0:1 WCAG 1.4.11 non-text
+ * contrast against both panel and group surfaces across all Looks (and 0px sharp corners
+ * in bauhaus, zero-radius, and terminal looks).
+ */
+export function resolveTabStripRecipe(theme: ResolvedTheme): TabStripRecipe {
+  const sharp = theme.terminal || isSharpCornerLook(theme.look);
+  const indicatorThickness = theme.terminal ? 1 : 3;
+  const indicatorRadius = sharp ? 0 : capsuleRadius(indicatorThickness);
+  const indicatorColor = resolveReadableToneAcross(
+    theme.colors.accent,
+    [theme.surfaces.panel.background, theme.surfaces.group.background],
+    theme,
+    3.0,
+  );
+  return {
+    indicatorColor,
+    indicatorThickness,
+    indicatorRadius,
+  };
+}
+
+export type SheetDialogAnimation = 'slide' | 'fade' | 'none';
+export type SheetDialogPresentation = 'auto' | 'fullScreen' | 'pageSheet' | 'formSheet';
+
+/**
+ * Resolves native sheet/full-screen dialog animation and iOS zoom-transition options
+ * while strictly enforcing reduced-motion accessibility.
+ */
+export function resolveSheetDialogMotion<TIos extends { zoomTransition?: unknown }>(options: {
+  presentation?: SheetDialogPresentation;
+  animation?: SheetDialogAnimation;
+  ios?: TIos;
+  reducedMotion: boolean;
+}): {
+  animation: SheetDialogAnimation;
+  ios: TIos | undefined;
+} {
+  if (options.reducedMotion) {
+    const ios = options.ios
+      ? options.ios.zoomTransition !== undefined
+        ? { ...options.ios, zoomTransition: undefined }
+        : options.ios
+      : undefined;
+    return { animation: 'none', ios };
+  }
+  const defaultAnimation: SheetDialogAnimation =
+    options.presentation === 'fullScreen' ? 'fade' : 'slide';
+  return {
+    animation: options.animation ?? defaultAnimation,
+    ios: options.ios,
+  };
 }
 
 export { STATUS_DOT_RADIUS, STATUS_DOT_SIZE, alphaHex };
